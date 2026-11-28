@@ -155,9 +155,28 @@ int main() {
   assert(gvB.predicted_conf >= 0.65f);
   assert(act.motors_enabled == 0);  // Safety invariant: never auto-arms on capsule import
 
+  // 4. Distributed Brain Capsule Merge: Brain C teaches class 2, merges into Brain B -> 3 classes, gen 3
+  OneCoreHandle* brainC = onecore_create(6000);
+  callFrame(brainC, R"({"v":1,"seq":1,"src":"capi","type":"hello"})", 6010);
+  callFrame(brainC,
+            R"({"v":1,"seq":2,"src":"capi","type":"learn_sample","cls":2,"use_live":0,"f0":0.09,"f1":0.90,"f2":0.90,"f3":0.50,"pan":90,"tilt":75,"tt":0.0})",
+            6020);
+  char capC[onecore::MAX_FRAME_LEN] = {0};
+  const size_t capC_len = onecore_export_capsule(brainC, capC, sizeof(capC));
+  assert(capC_len > 40);
+  assert(onecore_merge_capsule(brainB, capC, capC_len, 6040) == 1);
+
+  OneCoreGrowthView gvMerged{};
+  assert(onecore_get_growth(brainB, &gvMerged) == 1);
+  assert(gvMerged.active_classes == 3);
+  assert(gvMerged.generation == 3);
+  assert(gvMerged.safety_bounds_ok == 1);
+
   onecore_destroy(brainA);
   onecore_destroy(brainB);
-  std::printf("[PASS] test_core_portable (platform=%s, capsule_bytes=%zu, gen=%u->%u)\n",
-              onecore_platform(), cap_len, 1u, static_cast<unsigned>(gvB.generation));
+  onecore_destroy(brainC);
+  std::printf("[PASS] test_core_portable (platform=%s, capsule_bytes=%zu, gen=1->2->%u, merged_classes=%u)\n",
+              onecore_platform(), cap_len, static_cast<unsigned>(gvMerged.generation),
+              static_cast<unsigned>(gvMerged.active_classes));
   return 0;
 }

@@ -228,14 +228,19 @@ class OneCoreViewModel(application: Application) : AndroidViewModel(application)
 
     fun pullCapsuleFromBrain() = sendSimple("export_capsule")
 
-    fun pushLocalCapsuleToBrain() {
+    fun pushLocalCapsuleToBrain(merge: Boolean = false) {
         if (!client.isConnected()) return
         val saved = store.loadCapsule()
         if (saved == null) {
             _uiState.update { it.copy(lastBanner = "No local capsule saved on Android yet") }
             return
         }
-        val frame = ProtocolCodec.buildImportCapsuleCommand(client.nextSeq(), _uiState.value.clientId, saved)
+        val frame = ProtocolCodec.buildImportCapsuleCommand(
+            seq = client.nextSeq(),
+            src = _uiState.value.clientId,
+            signedCapsuleFrame = saved,
+            merge = merge
+        )
         if (frame == null) {
             _uiState.update { it.copy(lastBanner = "Local capsule failed CRC verification") }
             return

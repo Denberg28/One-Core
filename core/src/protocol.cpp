@@ -104,6 +104,7 @@ CommandType parseCommandType(const char* s) {
   if (std::strcmp(s, "status") == 0) return CommandType::STATUS;
   if (std::strcmp(s, "export_capsule") == 0) return CommandType::EXPORT_CAPSULE;
   if (std::strcmp(s, "import_capsule") == 0) return CommandType::IMPORT_CAPSULE;
+  if (std::strcmp(s, "merge_capsule") == 0) return CommandType::MERGE_CAPSULE;
   return CommandType::UNKNOWN;
 }
 

@@ -75,11 +75,14 @@ class ProtocolCodecTest {
         assertEquals(2, cap.generation)
         assertEquals("linux", cap.originPlatform)
 
-        val importCmd = ProtocolCodec.buildImportCapsuleCommand(12, "android-1", cap.rawSignedFrame)
+        val importCmd = ProtocolCodec.buildImportCapsuleCommand(12, "android-1", cap.rawSignedFrame, merge = false)
         assertTrue(importCmd != null && importCmd.contains("\"type\":\"import_capsule\"") && importCmd.contains("\"seq\":12"))
 
+        val mergeCmd = ProtocolCodec.buildImportCapsuleCommand(13, "android-1", cap.rawSignedFrame, merge = true)
+        assertTrue(mergeCmd != null && mergeCmd.contains("\"type\":\"merge_capsule\"") && mergeCmd.contains("\"seq\":13"))
+
         // Corrupt capsule must be rejected before transmission
-        val bad = ProtocolCodec.buildImportCapsuleCommand(13, "android-1", capsuleJson + "*0000\n")
+        val bad = ProtocolCodec.buildImportCapsuleCommand(14, "android-1", capsuleJson + "*0000\n")
         assertEquals(null, bad)
     }
 }

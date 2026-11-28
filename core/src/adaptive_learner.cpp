@@ -98,6 +98,104 @@ bool AdaptiveLearner::reinforce(uint8_t class_id, bool positive) {
   return true;
 }
 
+/* Learning — Drift-tracking reinforcement with live sensor vector
+   When a user confirms a prediction under shifted lighting/environment conditions,
+   gently adapts the class centroid (alpha=0.18) while preserving variance bounds. */
+bool AdaptiveLearner::reinforceWithFeatures(
+    uint8_t class_id, const float features[LEARN_FEATURE_DIM], bool positive) {
+  if (!reinforce(class_id, positive)) return false;
+  if (!positive || features == nullptr) return true;
+
+  IntentPrototype& p = classes_[class_id];
+  constexpr float kDriftAlpha = 0.18f;
+  for (uint8_t d = 0; d < LEARN_FEATURE_DIM; ++d) {
+    const float f = clampf(features[d], 0.0f, 1.0f);
+    const float delta = f - p.centroid[d];
+    p.centroid[d] = clampf(p.centroid[d] + kDriftAlpha * delta, 0.0f, 1.0f);
+    const float delta2 = f - p.centroid[d];
+    const float next_var =
+        (1.0f - kDriftAlpha) * p.variance[d] + kDriftAlpha * (delta * delta2);
+    p.variance[d] = clampf(next_var, LEARN_MIN_VAR, LEARN_MAX_VAR);
+  }
+  return true;
+}
+
+/* Portability — Sample-weighted merge of a remote Brain Capsule into local knowledge
+   Non-overlapping classes are adopted directly; overlapping classes combine centroids
+   and pooled variances weighted by sample_count, while keeping all bounds strictly clamped. */
+bool AdaptiveLearner::mergeFrom(const PersistedBrainState& remote) {
+  if (remote.magic != 0x4F4E4543 || remote.schema_version != 2) {
+    return false;
+  }
+
+  for (uint8_t i = 0; i < LEARN_MAX_CLASSES; ++i) {
+    const IntentPrototype& r = remote.classes[i];
+    if (!r.active) continue;
+
+    IntentPrototype& l = classes_[i];
+    if (!l.active) {
+      l = r;
+      for (uint8_t d = 0; d < LEARN_FEATURE_DIM; ++d) {
+        l.centroid[d] = clampf(l.centroid[d], 0.0f, 1.0f);
+        l.variance[d] = clampf(l.variance[d], LEARN_MIN_VAR, LEARN_MAX_VAR);
+      }
+      l.action_pan_deg = clampf(l.action_pan_deg, SERVO_PAN_MIN_DEG, SERVO_PAN_MAX_DEG);
+      l.action_tilt_deg = clampf(l.action_tilt_deg, SERVO_TILT_MIN_DEG, SERVO_TILT_MAX_DEG);
+      l.action_tt_speed = clampf(l.action_tt_speed, -TT_MAX_DUTY, TT_MAX_DUTY);
+    } else {
+      const float wl = static_cast<float>(l.sample_count > 0 ? l.sample_count : 1);
+      const float wr = static_cast<float>(r.sample_count > 0 ? r.sample_count : 1);
+      const float wsum = wl + wr;
+      for (uint8_t d = 0; d < LEARN_FEATURE_DIM; ++d) {
+        const float rc = clampf(r.centroid[d], 0.0f, 1.0f);
+        const float rv = clampf(r.variance[d], LEARN_MIN_VAR, LEARN_MAX_VAR);
+        const float merged_c = (wl * l.centroid[d] + wr * rc) / wsum;
+        const float dl = l.centroid[d] - merged_c;
+        const float dr = rc - merged_c;
+        const float pooled_v =
+            (wl * (l.variance[d] + dl * dl) + wr * (rv + dr * dr)) / wsum;
+        l.centroid[d] = clampf(merged_c, 0.0f, 1.0f);
+        l.variance[d] = clampf(pooled_v, LEARN_MIN_VAR, LEARN_MAX_VAR);
+      }
+      l.action_pan_deg = clampf(
+          (wl * l.action_pan_deg + wr * r.action_pan_deg) / wsum,
+          SERVO_PAN_MIN_DEG, SERVO_PAN_MAX_DEG);
+      l.action_tilt_deg = clampf(
+          (wl * l.action_tilt_deg + wr * r.action_tilt_deg) / wsum,
+          SERVO_TILT_MIN_DEG, SERVO_TILT_MAX_DEG);
+      l.action_tt_speed = clampf(
+          (wl * l.action_tt_speed + wr * r.action_tt_speed) / wsum,
+          -TT_MAX_DUTY, TT_MAX_DUTY);
+      const uint32_t tot_s = static_cast<uint32_t>(l.sample_count) + r.sample_count;
+      const uint32_t tot_r = static_cast<uint32_t>(l.reward_count) + r.reward_count;
+      const uint32_t tot_c = static_cast<uint32_t>(l.correction_count) + r.correction_count;
+      l.sample_count = static_cast<uint16_t>(tot_s > 65000 ? 65000 : tot_s);
+      l.reward_count = static_cast<uint16_t>(tot_r > 65000 ? 65000 : tot_r);
+      l.correction_count = static_cast<uint16_t>(tot_c > 65000 ? 65000 : tot_c);
+    }
+  }
+
+  // Blend adaptive control params weighted by update experience within strict safety bounds.
+  if (remote.adaptive.updates > 0) {
+    const float wl = static_cast<float>(params_.updates);
+    const float wr = static_cast<float>(remote.adaptive.updates);
+    const float wsum = wl + wr;
+    if (wsum > 0.0f) {
+      params_.pan_trim_deg = clampf(
+          (wl * params_.pan_trim_deg + wr * remote.adaptive.pan_trim_deg) / wsum,
+          -ADAPT_TRIM_MAX_DEG, ADAPT_TRIM_MAX_DEG);
+      params_.tilt_trim_deg = clampf(
+          (wl * params_.tilt_trim_deg + wr * remote.adaptive.tilt_trim_deg) / wsum,
+          -ADAPT_TRIM_MAX_DEG, ADAPT_TRIM_MAX_DEG);
+      params_.gain_scale = clampf(
+          (wl * params_.gain_scale + wr * remote.adaptive.gain_scale) / wsum,
+          ADAPT_GAIN_MIN, ADAPT_GAIN_MAX);
+      params_.updates += remote.adaptive.updates;
+    }
+  }
+  return true;
+}
+
 /* Learning — Diagonal Mahalanobis nearest-prototype classification
    Computes sqrt(sum((x_d - mu_d)^2 / (var_d + floor))) so low-variance sensors
    drive high-precision recognition across noisy environments. */

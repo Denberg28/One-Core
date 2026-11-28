@@ -89,6 +89,10 @@ ONECORE_API int onecore_import_capsule(OneCoreHandle* handle,
                                        const char* capsule_str,
                                        size_t capsule_len, uint32_t now_ms);
 
+ONECORE_API int onecore_merge_capsule(OneCoreHandle* handle,
+                                      const char* capsule_str,
+                                      size_t capsule_len, uint32_t now_ms);
+
 #ifdef __cplusplus
 }
 #endif

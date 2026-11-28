@@ -3,6 +3,25 @@
 All notable changes to **One-Core** are documented here.
 Versioning follows Semantic Versioning (`vX.Y.Z` for HIL-validated stable releases; `vX.Y.Z-rc.N` for test candidates).
 
+## [0.3.0-rc.1] — 2026-11-28 (Test Candidate — Phase 2 Multi-Generation Incubation & Distributed Merge)
+
+### Added
+- **Distributed Brain Capsule Merge (`merge_capsule`, `onecore_merge_capsule`)**:
+  - Sample-weighted Welford centroid + pooled variance merging in `core/src/adaptive_learner.cpp` (`AdaptiveLearner::mergeFrom`) and `core/src/one_core_brain.cpp` (`OneCoreBrain::mergeCapsule`), allowing brains trained independently across ESP32-S3, Android, Windows, and Linux to combine skills safely in `IDLE_SAFE` with generation lineage tracking.
+- **Online Drift-Tracking Reinforcement (`reinforceWithFeatures`)**:
+  - Confirmed `learn_feedback` updates gently pull active intent centroids toward live shifted sensor environments (`alpha = 0.18`) while keeping variance strictly bounded.
+- **Cross-Platform Brain Capsule CLI (`tools/capsule_tool.py`)**:
+  - Zero-dependency Linux/Windows CLI supporting `inspect`, `diff`, `merge`, `push [--merge]`, and `pull` over Protocol v1 TCP.
+- **Phase 2 Incubation Campaign (`tools/incubate.py` Phases 5–7)**:
+  - Verifies moving sinusoidal target tracking under 2S battery sag (`8.2 V -> 6.85 V`), `+0.12` ambient IR drift recovery via online reinforcement, distributed multi-brain Gen-3 merge (`4/4` classes), and 5,000-tick (`100 s @ 50 Hz`) endurance stability.
+- **Android Companion (`versionCode 3`, `0.3.0-rc.1`)**:
+  - Added non-destructive **Merge** vs. **Replace** Brain Capsule transfer actions in `LearnTab.kt` and `ProtocolCodec.kt`.
+- **Persistent Session Checkpoint (`docs/STATUS.md`)**:
+  - Compact continuity checkpoint for multi-session incubation handoff per `AGENTS.md` §2.3.
+
+### Rollback
+- Roll back to `v0.2.0-rc.1` (commit `1a39a2b` on `feat/one-core-portable-incubation-v0.2`) or `v0.1.0-rc.1` (`8c88af4`). Protocol v1 and Brain Capsule `cv=1` remain fully backward-compatible.
+
 ## [0.2.0-rc.1] — 2026-11-28 (Test Candidate — Portable Core & Initial Incubation)
 
 ### Added

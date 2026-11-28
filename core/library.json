@@ -1,6 +1,6 @@
 {
   "name": "one_core",
-  "version": "0.2.0-rc.1",
+  "version": "0.3.0-rc.1",
   "description": "Portable lightweight adaptive AI brain module for ESP32-S3, Android, Windows, and Linux",
   "keywords": ["ai", "esp32s3", "robotics", "adaptive", "tracking", "embedded"],
   "license": "MIT",

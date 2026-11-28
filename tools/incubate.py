@@ -270,24 +270,143 @@ def run_incubation(output_dir: Path, port: int) -> int:
             except subprocess.TimeoutExpired:
                 proc.kill()
 
+        # Phase 5: Moving sinusoidal target + battery voltage sag (8.2V -> 6.85V)
+        import math
+        pan_errors: List[float] = []
+        for step in range(150):
+            now_ms += 20
+            t_sec = step * 0.02
+            dyn_pan = 90.0 + 18.0 * math.sin(1.2 * t_sec)
+            dyn_tilt = 90.0 + 10.0 * math.cos(0.9 * t_sec)
+            batt_v = 8.20 - (1.35 * step / 150.0)  # Realistic 2S pack discharge sag
+            err_x = max(-1.0, min(1.0, (dyn_pan - (pan_cmd + mech_bias_pan)) / 60.0))
+            err_y = max(-1.0, min(1.0, (dyn_tilt - (tilt_cmd + mech_bias_tilt)) / 60.0))
+            brain.command("target", now_ms, x=round(err_x, 4), y=round(err_y, 4), dist=45.0, conf=0.92, approach=0)
+            pan_cmd, tilt_cmd, _, _, _, _ = brain.tick(now_ms, distance_cm=45.0, battery_v=batt_v)
+            if step >= 40:
+                pan_errors.append(abs(dyn_pan - (pan_cmd + mech_bias_pan)))
+        mean_dyn_err = sum(pan_errors) / len(pan_errors)
+        assert mean_dyn_err <= 8.0, f"Moving-target tracking error too high: {mean_dyn_err:.2f}"
+        assert brain.growth().safety_bounds_ok, "Safety bounds violated under moving target + sag"
+        print(f"[PASS] Phase 5 Moving Target + Battery Sag (8.2V->6.85V): mean_pan_err={mean_dyn_err:.2f} deg")
+
+        # Phase 6: Environmental IR drift (+0.12 shift) + online reinforcement recovery
+        ir_drift = 0.12
+        for cls_id in range(len(INTENT_SPECS)):
+            dist, il, ir, _aux, _, _, _ = INTENT_SPECS[cls_id]
+            for _ in range(2):
+                for _ in range(12):
+                    now_ms += 20
+                    brain.tick(
+                        now_ms,
+                        distance_cm=dist,
+                        ir_left=min(1.0, il + ir_drift),
+                        ir_right=min(1.0, ir + ir_drift),
+                        aux=rng.uniform(0.1, 0.9),
+                        battery_v=7.4,
+                    )
+                now_ms += 20
+                brain.command("learn_feedback", now_ms, cls=cls_id, ok=1)
+
+        drift_hits = 0
+        drift_total = 16
+        for i in range(drift_total):
+            cls_id = i % len(INTENT_SPECS)
+            dist, il, ir, _aux, _, _, _ = INTENT_SPECS[cls_id]
+            for _ in range(12):
+                now_ms += 20
+                brain.tick(
+                    now_ms,
+                    distance_cm=dist + rng.gauss(0.0, 1.5),
+                    ir_left=max(0.0, min(1.0, il + ir_drift + rng.gauss(0.0, 0.02))),
+                    ir_right=max(0.0, min(1.0, ir + ir_drift + rng.gauss(0.0, 0.02))),
+                    aux=rng.uniform(0.1, 0.9),
+                    battery_v=7.4,
+                )
+            if brain.growth().predicted_class == cls_id:
+                drift_hits += 1
+        drift_acc = drift_hits / drift_total
+        assert drift_acc >= 0.90, f"Post-drift accuracy too low: {drift_acc:.2f}"
+        print(f"[PASS] Phase 6 Environmental Drift (+0.12 IR) Recovery: accuracy={drift_acc*100:.1f}% ({drift_hits}/{drift_total})")
+
+        # Phase 7: Distributed Multi-Brain Knowledge Merge (Gen 3) + 5,000-tick endurance
+        with OneCoreModule(now_ms=0, src_id="field-a") as field_a, OneCoreModule(now_ms=0, src_id="pc-b") as pc_b:
+            field_a.command("hello", 10)
+            pc_b.command("hello", 10)
+            t_m = 20
+            for _ in range(8):
+                for cid in (0, 1):
+                    d, il, ir, _a, p, tl, tt = INTENT_SPECS[cid]
+                    t_m += 20
+                    field_a.command("learn_sample", t_m, cls=cid, use_live=0,
+                                    f0=round(d / 200.0, 4), f1=il, f2=ir, f3=round(rng.uniform(0.1, 0.9), 4),
+                                    pan=p, tilt=tl, tt=tt)
+                for cid in (2, 3):
+                    d, il, ir, _a, p, tl, tt = INTENT_SPECS[cid]
+                    t_m += 20
+                    pc_b.command("learn_sample", t_m, cls=cid, use_live=0,
+                                 f0=round(d / 200.0, 4), f1=il, f2=ir, f3=round(rng.uniform(0.1, 0.9), 4),
+                                 pan=p, tilt=tl, tt=tt)
+            cap_b = pc_b.export_capsule()
+            assert field_a.merge_capsule(cap_b, t_m + 20), "Distributed capsule merge failed"
+            merged_cap = field_a.export_capsule()
+            gen3_path = output_dir / "one_core_merged_gen3.ocbrain.json"
+            gen3_path.write_text(merged_cap, encoding="utf-8")
+
+            merge_hits = 0
+            t_eval = t_m + 40
+            for cid in range(4):
+                d, il, ir, _a, _, _, _ = INTENT_SPECS[cid]
+                for _ in range(12):
+                    t_eval += 20
+                    field_a.tick(t_eval, distance_cm=d, ir_left=il, ir_right=ir, aux=0.5, battery_v=7.5)
+                if field_a.growth().predicted_class == cid:
+                    merge_hits += 1
+            assert merge_hits == 4, f"Merged brain missed classes: {merge_hits}/4"
+
+            # 5,000-tick (100 simulated seconds @ 50 Hz) stress endurance with spikes & occlusions
+            for k in range(5000):
+                t_eval += 20
+                spike = 390.0 if (k % 97 == 0) else 45.0
+                pan_e, tilt_e, _, tl_e, tr_e, _ = field_a.tick(
+                    t_eval,
+                    distance_cm=spike,
+                    ir_left=0.2,
+                    ir_right=0.2,
+                    aux=rng.uniform(0.0, 1.0),
+                    battery_v=7.4 + 0.1 * math.sin(k * 0.05),
+                )
+                assert 15.0 <= pan_e <= 165.0 and 25.0 <= tilt_e <= 155.0
+                assert -0.85 <= tl_e <= 0.85 and -0.85 <= tr_e <= 0.85
+            gm = field_a.growth()
+            assert gm.safety_bounds_ok and gm.active_classes == 4
+            print(
+                f"[PASS] Phase 7 Distributed Merge (gen=#{gm.generation}, classes=4/4, hits=4/4) "
+                f"+ 5,000-tick Endurance OK -> {gen3_path}"
+            )
+
         report = {
             "version": brain.version,
             "host_platform": brain.host_platform,
             "stages_progression": stages_seen,
             "final_stage": g_final.stage,
             "intent_eval_accuracy": round(eval_accuracy, 4),
+            "post_drift_accuracy": round(drift_acc, 4),
+            "moving_target_mean_pan_err_deg": round(mean_dyn_err, 3),
             "tracking_locks": g_final.tracking_locks,
             "final_pan_error_deg": round(final_pan_err, 3),
             "pan_trim_deg": round(g_final.pan_trim_deg, 3),
             "tilt_trim_deg": round(g_final.tilt_trim_deg, 3),
             "gain_scale": round(g_final.gain_scale, 3),
+            "distributed_merge_hits": f"{merge_hits}/4",
+            "endurance_ticks_50hz": 5000,
             "safety_bounds_ok": g_final.safety_bounds_ok,
             "transfer_verified": True,
-            "capsules": [str(gen1_path.name), str(gen2_path.name)],
+            "capsules": [str(gen1_path.name), str(gen2_path.name), str(gen3_path.name)],
         }
         report_path = output_dir / "incubation_report.json"
         report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-        print(f"=== INITIAL INCUBATION SUCCESSFUL (progression: {' -> '.join(stages_seen)}) ===")
+        print(f"=== PHASE 1 + PHASE 2 INCUBATION SUCCESSFUL (progression: {' -> '.join(stages_seen)}) ===")
         return 0
 
 

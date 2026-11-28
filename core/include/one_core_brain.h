@@ -41,9 +41,10 @@ class OneCoreBrain {
 
   TelemetrySnapshot snapshot(uint32_t now_ms) const;
 
-  // Portable Brain Capsule export/import (architecture-independent JSON + CRC16)
+  // Portable Brain Capsule export/import/merge (architecture-independent JSON + CRC16)
   size_t exportCapsule(char* out_buf, size_t out_cap) const;
   bool importCapsule(const char* capsule_str, size_t len, uint32_t now_ms);
+  bool mergeCapsule(const char* capsule_str, size_t len, uint32_t now_ms);
 
   // Direct read-only accessors
   SystemState state() const { return safety_.state(); }

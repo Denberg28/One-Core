@@ -31,6 +31,14 @@ class AdaptiveLearner {
   // User/host reinforcement feedback (+1 confirm, -1 correction) on a predicted class.
   bool reinforce(uint8_t class_id, bool positive);
 
+  // Online drift-tracking reinforcement: nudges confirmed centroid gently toward live sensors.
+  bool reinforceWithFeatures(uint8_t class_id,
+                             const float features[LEARN_FEATURE_DIM],
+                             bool positive);
+
+  // Distributed growth: merges learned prototypes & bounded trims from another system's capsule.
+  bool mergeFrom(const PersistedBrainState& remote);
+
   // Variance-weighted Mahalanobis-like classification in 4D normalized sensor space.
   IntentPrediction classify(const float features[LEARN_FEATURE_DIM]) const;
 

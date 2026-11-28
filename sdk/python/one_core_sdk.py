@@ -158,6 +158,11 @@ class OneCoreModule:
         ]
         self._lib.onecore_import_capsule.restype = ctypes.c_int
 
+        self._lib.onecore_merge_capsule.argtypes = [
+            ctypes.c_void_p, ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint32,
+        ]
+        self._lib.onecore_merge_capsule.restype = ctypes.c_int
+
     def close(self) -> None:
         if getattr(self, "_handle", None):
             self._lib.onecore_destroy(self._handle)
@@ -259,3 +264,7 @@ class OneCoreModule:
     def import_capsule(self, capsule_text: str, now_ms: int) -> bool:
         data = capsule_text.encode("utf-8")
         return self._lib.onecore_import_capsule(self._handle, data, len(data), ctypes.c_uint32(now_ms)) == 1
+
+    def merge_capsule(self, capsule_text: str, now_ms: int) -> bool:
+        data = capsule_text.encode("utf-8")
+        return self._lib.onecore_merge_capsule(self._handle, data, len(data), ctypes.c_uint32(now_ms)) == 1

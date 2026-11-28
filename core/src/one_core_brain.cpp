@@ -109,6 +109,40 @@ bool OneCoreBrain::importCapsule(const char* capsule_str, size_t len,
   return true;
 }
 
+/* Portability — Distributed Brain Capsule Merge
+   Combines learned classes & adaptive params from another platform/device without
+   wiping local skills. Enforces safe IDLE_SAFE state and increments generation. */
+bool OneCoreBrain::mergeCapsule(const char* capsule_str, size_t len,
+                                uint32_t now_ms) {
+  PersistedBrainState parsed;
+  if (!decodeBrainCapsule(capsule_str, len, parsed)) {
+    return false;
+  }
+  sequencer_.stop();
+  tracker_.reset();
+  if (safety_.state() != SystemState::FAILSAFE &&
+      safety_.state() != SystemState::IDLE_SAFE) {
+    safety_.disarm(now_ms);
+  }
+  if (!learner_.mergeFrom(parsed)) {
+    return false;
+  }
+  // Adopt remote sequence only if local node has none loaded.
+  if (sequencer_.stepCount() == 0 && parsed.sequence_count > 0) {
+    (void)sequencer_.importFrom(parsed);
+  }
+  const uint16_t max_gen =
+      (parsed.generation > generation_) ? parsed.generation : generation_;
+  generation_ = (max_gen < 65000) ? static_cast<uint16_t>(max_gen + 1) : 65000;
+  experience_samples_ += parsed.experience_samples;
+  feedback_total_ += parsed.feedback_total;
+  feedback_positive_ += parsed.feedback_positive;
+  tracking_locks_ += parsed.tracking_locks;
+  std::snprintf(origin_platform_, sizeof(origin_platform_), "%s", PLATFORM_NAME);
+  (void)persistCurrentState();
+  return true;
+}
+
 /* Incubation — Evaluate measurable growth maturity stage */
 GrowthMetrics OneCoreBrain::growth() const {
   GrowthMetrics g;
@@ -281,7 +315,12 @@ size_t OneCoreBrain::handleFrame(const char* frame, size_t len, uint32_t now_ms,
     }
 
     case CommandType::LEARN_FEEDBACK: {
-      if (!learner_.reinforce(cmd.learn_class, cmd.feedback_positive)) {
+      const bool ok =
+          has_ticked_
+              ? learner_.reinforceWithFeatures(
+                    cmd.learn_class, last_sensors_.features, cmd.feedback_positive)
+              : learner_.reinforce(cmd.learn_class, cmd.feedback_positive);
+      if (!ok) {
         return formatNack(resp_buf, resp_cap, cmd.seq, NackCode::OUT_OF_RANGE,
                           "class not active");
       }
@@ -365,6 +404,18 @@ size_t OneCoreBrain::handleFrame(const char* frame, size_t len, uint32_t now_ms,
       std::snprintf(detail, sizeof(detail), "gen=%u",
                     static_cast<unsigned>(generation_));
       return formatAck(resp_buf, resp_cap, cmd.seq, "import_capsule",
+                       safety_.state(), detail);
+    }
+
+    case CommandType::MERGE_CAPSULE: {
+      if (!mergeCapsule(frame, len, now_ms)) {
+        return formatNack(resp_buf, resp_cap, cmd.seq, NackCode::BAD_FORMAT,
+                          "invalid capsule merge");
+      }
+      char detail[32];
+      std::snprintf(detail, sizeof(detail), "gen=%u",
+                    static_cast<unsigned>(generation_));
+      return formatAck(resp_buf, resp_cap, cmd.seq, "merge_capsule",
                        safety_.state(), detail);
     }
 

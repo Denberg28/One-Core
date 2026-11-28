@@ -5,7 +5,7 @@ set -euo pipefail
 # Bundles ESP32-S3 firmware, Linux C ABI module & desktop node, Python SDK,
 # Android APK, HIL runner, and verified incubated Brain Capsules with SHA-256 sums.
 
-VERSION="${1:-0.2.0-rc.1}"
+VERSION="${1:-0.3.0-rc.1}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${ROOT_DIR}/dist/one-core-v${VERSION}"
 COMMIT_SHA="$(git -C "${ROOT_DIR}" rev-parse --short HEAD 2>/dev/null || echo 'uncommitted')"
@@ -42,8 +42,9 @@ cp "${ROOT_DIR}/core/include/one_core_c_api.h" "${OUT_DIR}/sdk/one_core_c_api.h"
 cp "${ROOT_DIR}/sdk/python/one_core_sdk.py" "${OUT_DIR}/sdk/one_core_sdk.py"
 cp "${ROOT_DIR}/tools/hil/hil_runner.py" "${OUT_DIR}/hil/hil_runner.py"
 cp "${ROOT_DIR}/tools/incubate.py" "${OUT_DIR}/hil/incubate.py"
+cp "${ROOT_DIR}/tools/capsule_tool.py" "${OUT_DIR}/hil/capsule_tool.py"
 
-for f in one_core_incubated_gen1.ocbrain.json one_core_transferred_gen2.ocbrain.json incubation_report.json; do
+for f in one_core_incubated_gen1.ocbrain.json one_core_transferred_gen2.ocbrain.json one_core_merged_gen3.ocbrain.json incubation_report.json; do
   if [[ ! -f "${ROOT_DIR}/dist/incubated/${f}" ]]; then
     echo "ERROR: Missing incubated capsule dist/incubated/${f}. Run tools/incubate.py first." >&2
     exit 1
@@ -65,7 +66,7 @@ cat > "${OUT_DIR}/MANIFEST.json" <<EOF
   "android_application_id": "com.denberg28.onecore",
   "android_min_sdk": 26,
   "android_target_sdk": 35,
-  "initial_incubation": "PASS (SEED -> SPROUTING -> ADAPTING -> INCUBATED, cross-system transfer gen 1->2)",
+  "incubation_status": "PASS (Phase 1 + Phase 2: drift recovery, moving target + sag, distributed Gen-3 merge, 5000-tick endurance)",
   "hil_status": "BLOCKED (requires physical ESP32-S3, servos, TT motors, battery, and sensors)"
 }
 EOF

@@ -14,7 +14,7 @@ namespace onecore {
    Protocol v1 remains backward-compatible across 0.1.x and 0.2.x clients. */
 constexpr uint8_t PROTO_VERSION = 1;
 constexpr uint8_t CAPSULE_VERSION = 1;
-constexpr const char* FW_VERSION = "0.2.0-rc.1";
+constexpr const char* FW_VERSION = "0.3.0-rc.1";
 constexpr uint16_t MAX_FRAME_LEN = 2048;        // Fits atomic Brain Capsule transfers safely
 constexpr uint16_t MAX_CAPSULE_LEN = 1900;
 

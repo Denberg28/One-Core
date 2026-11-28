@@ -99,8 +99,13 @@ object ProtocolCodec {
         return signFrame(json)
     }
 
-    // Portability — Converts a verified local Brain Capsule (.ocbrain.json) into a wire import_capsule command.
-    fun buildImportCapsuleCommand(seq: Long, src: String, signedCapsuleFrame: String): String? {
+    // Portability — Converts a verified local Brain Capsule (.ocbrain.json) into a wire import_capsule or merge_capsule command.
+    fun buildImportCapsuleCommand(
+        seq: Long,
+        src: String,
+        signedCapsuleFrame: String,
+        merge: Boolean = false
+    ): String? {
         val trimmed = signedCapsuleFrame.trim()
         if (trimmed.length < 12 || trimmed.length > ProtocolConfig.MAX_FRAME_LEN) return null
         val starIdx = trimmed.length - 5
@@ -115,7 +120,7 @@ object ProtocolCodec {
             obj.put("v", ProtocolConfig.PROTO_VERSION)
             obj.put("seq", seq)
             obj.put("src", src)
-            obj.put("type", "import_capsule")
+            obj.put("type", if (merge) "merge_capsule" else "import_capsule")
             signFrame(obj.toString())
         } catch (_: Exception) {
             null

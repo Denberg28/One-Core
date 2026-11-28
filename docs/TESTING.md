@@ -90,14 +90,14 @@ Expected: Creates `dist/one-core-v0.1.0-rc.1/` with `MANIFEST.json`, `SHA256SUMS
 4. **On-Device Learning & Reboot Persistence**: Present two distinct sensor poses, tap `Teach Sample` for Intent `#0` and `#1`, tap `Save to ESP32`, power-cycle ESP32-S3, reconnect -> verify `Learned Classes: 2/8`, accurate classification, and `IDLE_SAFE` boot state.
 5. **Low-Battery Cutoff**: Use bench PSU to drop supply from `7.4 V` to `6.2 V` for `> 600 ms` -> verify `FAILSAFE (LOW_BATTERY)` with motors `COAST` and servos detached; verify `clear_fault` is rejected at `6.2 V` and accepted only above `6.6 V` (`IDLE_SAFE`).
 
-## 4. Recorded Evidence Log (`v0.2.0-rc.1`)
+## 4. Recorded Evidence Log (`v0.3.0-rc.1`)
 
 - **Environment**: Ubuntu 24.04 VM, `g++ 13.3.0`, CMake `3.28.3`, PlatformIO `6.2.0` (`espressif32@6.9.0`, `Unity@2.6.1`), JDK 21 / Gradle 8.8 / Android SDK 35, Python 3.12.16.
-- **Portable Core CMake & CTest (`core/`)**: **PASS** (`libone_core.so`, `libone_core_static.a`, `one_core_node`, `test_core_portable` 1/1 passed, `0 warnings`) — *build verified, simulator tested*.
-- **Initial Incubation & Cross-System Transfer (`tools/incubate.py`)**: **PASS** (`SEED -> SPROUTING -> ADAPTING -> INCUBATED`; held-out noisy intent accuracy `100.0% (24/24)`; biased tracking lock error `0.61°`; NLMS trim `+1.52° / -0.77°`, gain `0.82x`, `safety_bounds_ok=true`; Gen-1→Gen-2 Brain Capsule TCP transfer verified; corrupt capsule rejected) — *simulator tested*.
-- **Firmware Native (`pio test -e native -v`)**: **PASS** (`8/8 succeeded`, `0 warnings`, `3.84s`) — *simulator tested*.
-- **ESP32-S3 Build (`pio run -e esp32s3`)**: **PASS** (`RAM 16.0% / 52,276 B`, `Flash 22.2% / 743,593 B`) — *build verified*.
-- **Gate D Integration (`hil_runner.py --mode sim` on `one_core_node`)**: **PASS** (`8/8 passed`, observed link-loss watchdog latency `1510 ms`) — *simulator tested*.
-- **Android Suite (`./gradlew testDebugUnitTest lintDebug assembleDebug`)**: **PASS** (`7/7` JUnit tests passed: `ControlSafetyPolicyTest` 2/2, `LocalStoreTest` 1/1, `ProtocolCodecTest` 4/4 including Brain Capsule CRC/import; `lintDebug` clean; `app-debug.apk` built) — *build verified, unit tested*.
+- **Portable Core CMake & CTest (`core/`)**: **PASS** (`libone_core.so`, `libone_core_static.a`, `one_core_node`, `test_core_portable` 1/1 incl. distributed `onecore_merge_capsule`, `0 warnings`) — *build verified, simulator tested*.
+- **Phase 1 + Phase 2 Incubation (`tools/incubate.py`)**: **PASS** (`SEED -> SPROUTING -> ADAPTING -> INCUBATED`; held-out noisy intent accuracy `100.0% (24/24)`; `+0.12` IR drift recovery `100.0% (16/16)`; moving sinusoidal target + `8.2V->6.85V` sag mean pan error `4.84°`; static biased lock error `0.61°`; distributed multi-brain merge `4/4` (`469 B` CRC-16 valid); 5,000-tick endurance `safety_bounds_ok=true`) — *simulator tested*.
+- **Brain Capsule CLI (`tools/capsule_tool.py`)**: **PASS** (`inspect`, `diff` verified on Gen-1/Gen-3 capsules) — *simulator tested*.
+- **Firmware Native (`pio test -e native -v`)**: **PASS** (`8/8 succeeded`, `0 warnings`, `8.10s`) — *simulator tested*.
+- **ESP32-S3 Build (`pio run -e esp32s3`)**: **PASS** (`RAM 16.0% / 52,276 B`, `Flash 22.3% / 745,113 B`) — *build verified*.
+- **Android Suite (`./gradlew testDebugUnitTest lintDebug assembleDebug`)**: **PASS** (`7/7` JUnit tests incl. `import_capsule` & `merge_capsule`; `lintDebug` clean; `app-debug.apk` built) — *build verified, unit tested*.
 - **Windows MSVC DLL & Incubation (`windows-latest` CI)**: Verified via `.github/workflows/ci.yml` (`core-windows` job).
 - **Gate E HIL**: **BLOCKED** (physical ESP32-S3/actuators unavailable in VM).

@@ -94,4 +94,10 @@ int onecore_import_capsule(OneCoreHandle* handle, const char* capsule_str,
   return handle->brain.importCapsule(capsule_str, capsule_len, now_ms) ? 1 : 0;
 }
 
+int onecore_merge_capsule(OneCoreHandle* handle, const char* capsule_str,
+                          size_t capsule_len, uint32_t now_ms) {
+  if (!handle || !capsule_str || capsule_len == 0) return 0;
+  return handle->brain.mergeCapsule(capsule_str, capsule_len, now_ms) ? 1 : 0;
+}
+
 }  // extern "C"

@@ -108,13 +108,19 @@ fun LearnTab(state: OneCoreUiState, viewModel: OneCoreViewModel) {
                         onClick = { viewModel.pullCapsuleFromBrain() },
                         enabled = state.connected,
                         modifier = Modifier.weight(1f)
-                    ) { Text("Pull Capsule") }
+                    ) { Text("Pull") }
 
                     OutlinedButton(
-                        onClick = { viewModel.pushLocalCapsuleToBrain() },
+                        onClick = { viewModel.pushLocalCapsuleToBrain(merge = true) },
                         enabled = state.connected,
                         modifier = Modifier.weight(1f)
-                    ) { Text("Transfer to Brain") }
+                    ) { Text("Merge") }
+
+                    OutlinedButton(
+                        onClick = { viewModel.pushLocalCapsuleToBrain(merge = false) },
+                        enabled = state.connected,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Replace") }
                 }
             }
         }

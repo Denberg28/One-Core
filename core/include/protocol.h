@@ -34,7 +34,8 @@ enum class CommandType : uint8_t {
   STATUS = 17,
   LEARN_FEEDBACK = 18,
   EXPORT_CAPSULE = 19,
-  IMPORT_CAPSULE = 20
+  IMPORT_CAPSULE = 20,
+  MERGE_CAPSULE = 21
 };
 
 struct ParsedCommand {
