@@ -1,0 +1,38 @@
+# Build outputs and artifacts
+dist/
+build/
+*.bin
+*.elf
+*.apk
+*.aab
+*.sha256
+
+# PlatformIO / Firmware
+firmware/.pio/
+firmware/.vscode/
+firmware/sim/one_core_sim
+
+# Android / Gradle
+android/.gradle/
+android/local.properties
+android/**/build/
+android/.idea/
+android/*.iml
+android/captures/
+*.jks
+*.keystore
+
+# Python / HIL
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+tools/hil/reports/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.env
+*.local

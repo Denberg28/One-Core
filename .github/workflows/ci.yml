@@ -1,0 +1,77 @@
+name: One-Core CI
+
+on:
+  push:
+    branches: ["main", "feat/**", "fix/**"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  firmware-and-sim:
+    name: Firmware (Native + ESP32-S3) & Gate D Sim
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: ${{ runner.os }}-pio-${{ hashFiles('firmware/platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install platformio==6.2.0
+
+      - name: Gate B/C — Firmware Native Unit & Regression Tests
+        working-directory: firmware
+        run: pio test -e native -v
+
+      - name: Gate A — Compile ESP32-S3 Target Firmware
+        working-directory: firmware
+        run: pio run -e esp32s3
+
+      - name: Gate D — Build Native Simulator & Run Protocol/Fault Suite
+        run: |
+          g++ -std=gnu++17 -O2 -Wall -Wextra -Ifirmware/include -Ifirmware/lib/one_core \
+            firmware/sim/one_core_sim.cpp firmware/lib/one_core/*.cpp -o firmware/sim/one_core_sim
+          ./firmware/sim/one_core_sim --port 4210 --state /tmp/ci_sim_state.bin &
+          SIM_PID=$!
+          trap "kill $SIM_PID 2>/dev/null || true" EXIT
+          sleep 1
+          python3 tools/hil/hil_runner.py --host 127.0.0.1 --port 4210 --mode sim
+
+      - name: Upload ESP32-S3 Firmware Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: one-core-esp32s3-firmware
+          path: |
+            firmware/.pio/build/esp32s3/firmware.bin
+            firmware/.pio/build/esp32s3/bootloader.bin
+            firmware/.pio/build/esp32s3/partitions.bin
+
+  android:
+    name: Android Unit Tests, Lint & APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Gate A/B/C — Android Unit Tests, Lint & Debug APK
+        working-directory: android
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
+
+      - name: Upload Android Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: one-core-android-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
