@@ -21,9 +21,10 @@ import com.denberg28.onecore.ui.theme.OneCoreSpacing
 import java.util.Locale
 
 /* ============================================================================
-   UI — On-Device Learning & Adaptation Tab (LearnTab.kt)
-   Teaches named sensor/input intents directly into ESP32-S3 RAM & local NVS,
-   monitors live nearest-centroid detection, and inspects bounded NLMS trim.
+   UI — On-Device Learning, Incubation & Brain Capsule Transfer (LearnTab.kt)
+   Displays live growth stage (SEED -> SPROUTING -> ADAPTING -> INCUBATED),
+   teaches/reinforces intent prototypes, inspects bounded NLMS trim, and
+   transfers portable Brain Capsules across ESP32-S3, Android, Windows, Linux.
    ============================================================================ */
 
 @Composable
@@ -41,34 +42,80 @@ fun LearnTab(state: OneCoreUiState, viewModel: OneCoreViewModel) {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(OneCoreSpacing.SectionGap)
     ) {
-        // Learning — Live intent classification & adaptive control telemetry
+        // Incubation — Live growth maturity, generation lineage & cross-platform host
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(OneCoreSpacing.CardPadding),
                 verticalArrangement = Arrangement.spacedBy(OneCoreSpacing.ItemGap)
             ) {
-                Text("Live On-Device Detection", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = "Growth: ${t.incubationStage} (Gen #${t.generation} • ${t.hostPlatform})",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    String.format(
+                        Locale.US,
+                        "Experience: %d | Verified Acc: %.0f%% | Classes: %d/8",
+                        t.experienceSamples, t.intentAccuracy * 100f, t.learnedClasses
+                    ),
+                    style = MaterialTheme.typography.bodyMedium
+                )
                 Text("Detected Intent: $detectedLabel", style = MaterialTheme.typography.bodyMedium)
                 LinearProgressIndicator(
                     progress = { t.intentConf.coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth()
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(OneCoreSpacing.ItemGap)
+                ) {
+                    OutlinedButton(
+                        onClick = { viewModel.reinforceIntent(t.intentClass, positive = true) },
+                        enabled = state.connected && t.intentClass in 0..7,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Confirm Intent") }
+
+                    OutlinedButton(
+                        onClick = { viewModel.reinforceIntent(t.intentClass, positive = false) },
+                        enabled = state.connected && t.intentClass in 0..7,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Mark Incorrect") }
+                }
                 Text(
                     String.format(
                         Locale.US,
-                        "Confidence: %.0f%% | Learned Classes: %d/8",
-                        t.intentConf * 100f, t.learnedClasses
+                        "Adaptive NLMS Trim: Pan %+.2f°, Tilt %+.2f° | Gain: %.2fx",
+                        t.panTrimDeg, t.tiltTrimDeg, t.gainScale
                     ),
                     style = MaterialTheme.typography.labelMedium
                 )
-                Text(
-                    String.format(
-                        Locale.US,
-                        "Adaptive NLMS Trim: Pan %+.2f°, Tilt %+.2f° | Gain Scale: %.2fx",
-                        t.panTrimDeg, t.tiltTrimDeg, t.gainScale
-                    ),
-                    style = MaterialTheme.typography.bodyMedium
-                )
+            }
+        }
+
+        // Portability — Cross-system Brain Capsule transfer (ESP32-S3 <-> Android <-> Windows <-> Linux)
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(OneCoreSpacing.CardPadding),
+                verticalArrangement = Arrangement.spacedBy(OneCoreSpacing.ItemGap)
+            ) {
+                Text("Brain Capsule Transfer (.ocbrain.json)", style = MaterialTheme.typography.titleSmall)
+                Text(state.localCapsuleSummary, style = MaterialTheme.typography.labelMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(OneCoreSpacing.ItemGap)
+                ) {
+                    Button(
+                        onClick = { viewModel.pullCapsuleFromBrain() },
+                        enabled = state.connected,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Pull Capsule") }
+
+                    OutlinedButton(
+                        onClick = { viewModel.pushLocalCapsuleToBrain() },
+                        enabled = state.connected,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Transfer to Brain") }
+                }
             }
         }
 
@@ -120,7 +167,7 @@ fun LearnTab(state: OneCoreUiState, viewModel: OneCoreViewModel) {
                         onClick = { viewModel.saveBrainProfile() },
                         enabled = state.connected,
                         modifier = Modifier.weight(1f)
-                    ) { Text("Save to ESP32") }
+                    ) { Text("Save to Host") }
 
                     OutlinedButton(
                         onClick = { viewModel.resetLearning(resetAll = false) },

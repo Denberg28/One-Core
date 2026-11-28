@@ -27,7 +27,6 @@ bool parseHex16(const char* s, uint16_t& out) {
   return true;
 }
 
-// Finds `"key":` inside a flat JSON object buffer [json, json+json_len).
 const char* findJsonValue(const char* json, size_t json_len, const char* key) {
   char pattern[32];
   const int plen = std::snprintf(pattern, sizeof(pattern), "\"%s\":", key);
@@ -97,15 +96,17 @@ CommandType parseCommandType(const char* s) {
   if (std::strcmp(s, "target") == 0) return CommandType::TARGET;
   if (std::strcmp(s, "learn_sample") == 0) return CommandType::LEARN_SAMPLE;
   if (std::strcmp(s, "learn_reset") == 0) return CommandType::LEARN_RESET;
+  if (std::strcmp(s, "learn_feedback") == 0) return CommandType::LEARN_FEEDBACK;
   if (std::strcmp(s, "seq_upload") == 0) return CommandType::SEQ_UPLOAD;
   if (std::strcmp(s, "seq_start") == 0) return CommandType::SEQ_START;
   if (std::strcmp(s, "seq_stop") == 0) return CommandType::SEQ_STOP;
   if (std::strcmp(s, "save_profile") == 0) return CommandType::SAVE_PROFILE;
   if (std::strcmp(s, "status") == 0) return CommandType::STATUS;
+  if (std::strcmp(s, "export_capsule") == 0) return CommandType::EXPORT_CAPSULE;
+  if (std::strcmp(s, "import_capsule") == 0) return CommandType::IMPORT_CAPSULE;
   return CommandType::UNKNOWN;
 }
 
-// Parses compact step encoding: "op,p1,p2,timeout_ms;op,p1,p2,timeout_ms"
 bool parseCompactSteps(const char* spec, SequenceStep* out_steps,
                        uint8_t& out_count) {
   out_count = 0;
@@ -147,8 +148,6 @@ bool parseCompactSteps(const char* spec, SequenceStep* out_steps,
 
 }  // namespace
 
-/* Protocol — CRC-16/CCITT-FALSE implementation
-   Poly 0x1021, Init 0xFFFF. Must match Android Crc16.kt and Python hil_runner.py. */
 uint16_t crc16Ccitt(const uint8_t* data, size_t len) {
   uint16_t crc = 0xFFFF;
   for (size_t i = 0; i < len; ++i) {
@@ -170,11 +169,9 @@ uint16_t computeStateCrc(const PersistedBrainState& state) {
   return crc16Ccitt(reinterpret_cast<const uint8_t*>(&copy), sizeof(copy));
 }
 
-/* Protocol — Decode & validate incoming NDJSON*CRC16 frame */
 NackCode parseFrame(const char* line, size_t len, ParsedCommand& out) {
   out = ParsedCommand{};
 
-  // Strip trailing CR/LF/spaces
   while (len > 0 &&
          (line[len - 1] == '\n' || line[len - 1] == '\r' || line[len - 1] == ' ')) {
     --len;
@@ -183,7 +180,6 @@ NackCode parseFrame(const char* line, size_t len, ParsedCommand& out) {
     return NackCode::BAD_FORMAT;
   }
 
-  // Locate `*XXXX` CRC suffix
   if (line[len - 5] != '*') {
     return NackCode::BAD_CRC;
   }
@@ -312,6 +308,21 @@ NackCode parseFrame(const char* line, size_t len, ParsedCommand& out) {
       break;
     }
 
+    case CommandType::LEARN_FEEDBACK: {
+      long cls = -1;
+      long ok = 1;
+      if (!readJsonInt(line, json_len, "cls", cls) || cls < 0 ||
+          cls >= LEARN_MAX_CLASSES) {
+        return NackCode::OUT_OF_RANGE;
+      }
+      if (!readJsonInt(line, json_len, "ok", ok)) {
+        return NackCode::BAD_FORMAT;
+      }
+      out.learn_class = static_cast<uint8_t>(cls);
+      out.feedback_positive = (ok != 0);
+      break;
+    }
+
     case CommandType::LEARN_RESET: {
       long all = 1;
       if (readJsonInt(line, json_len, "all", all)) {
@@ -321,7 +332,7 @@ NackCode parseFrame(const char* line, size_t len, ParsedCommand& out) {
     }
 
     case CommandType::SEQ_UPLOAD: {
-      char steps_buf[384] = {0};
+      char steps_buf[448] = {0};
       if (!readJsonString(line, json_len, "steps", steps_buf,
                           sizeof(steps_buf))) {
         return NackCode::BAD_FORMAT;
@@ -340,7 +351,7 @@ NackCode parseFrame(const char* line, size_t len, ParsedCommand& out) {
 }
 
 size_t appendCrcAndNewline(char* buf, size_t json_len, size_t buf_cap) {
-  if (json_len + 7 > buf_cap) return 0;  // *XXXX\n\0
+  if (json_len + 7 > buf_cap) return 0;
   const uint16_t crc =
       crc16Ccitt(reinterpret_cast<const uint8_t*>(buf), json_len);
   const int n = std::snprintf(buf + json_len, buf_cap - json_len, "*%04X\n",
@@ -356,18 +367,18 @@ size_t formatAck(char* out, size_t out_cap, uint32_t req_seq, const char* cmd,
     n = std::snprintf(
         out, out_cap,
         "{\"v\":%u,\"type\":\"ack\",\"req_seq\":%lu,\"cmd\":\"%s\",\"state\":"
-        "\"%s\",\"fw\":\"%s\",\"detail\":\"%s\"}",
+        "\"%s\",\"fw\":\"%s\",\"plat\":\"%s\",\"detail\":\"%s\"}",
         static_cast<unsigned>(PROTO_VERSION),
         static_cast<unsigned long>(req_seq), cmd, stateToString(state),
-        FW_VERSION, detail);
+        FW_VERSION, PLATFORM_NAME, detail);
   } else {
     n = std::snprintf(
         out, out_cap,
         "{\"v\":%u,\"type\":\"ack\",\"req_seq\":%lu,\"cmd\":\"%s\",\"state\":"
-        "\"%s\",\"fw\":\"%s\"}",
+        "\"%s\",\"fw\":\"%s\",\"plat\":\"%s\"}",
         static_cast<unsigned>(PROTO_VERSION),
         static_cast<unsigned long>(req_seq), cmd, stateToString(state),
-        FW_VERSION);
+        FW_VERSION, PLATFORM_NAME);
   }
   if (n <= 0 || static_cast<size_t>(n) >= out_cap) return 0;
   return appendCrcAndNewline(out, static_cast<size_t>(n), out_cap);
@@ -394,7 +405,8 @@ size_t formatTelemetry(char* out, size_t out_cap, const TelemetrySnapshot& t) {
       "\"se\":%d,\"tl\":%.2f,\"tr\":%.2f,\"me\":%d,\"d\":%.1f,\"il\":%.2f,"
       "\"ir\":%.2f,\"ax\":%.2f,\"tk\":%d,\"tc\":%.2f,\"ex\":%.2f,\"ey\":%.2f,"
       "\"ic\":%d,\"if\":%.2f,\"nc\":%u,\"pt\":%.2f,\"tt\":%.2f,\"gs\":%.2f,"
-      "\"sa\":%d,\"ss\":%u,\"st\":%u,\"sd\":%d,\"wc\":%lu,\"wl\":%lu}",
+      "\"sa\":%d,\"ss\":%u,\"st\":%u,\"sd\":%d,\"wc\":%lu,\"wl\":%lu,"
+      "\"gen\":%u,\"stg\":\"%s\",\"exp\":%lu,\"acc\":%.2f,\"plat\":\"%s\"}",
       static_cast<unsigned>(PROTO_VERSION),
       static_cast<unsigned long>(t.uptime_ms), stateToString(t.state),
       faultToString(t.fault), t.authority, t.sensors.battery_v,
@@ -410,7 +422,11 @@ size_t formatTelemetry(char* out, size_t out_cap, const TelemetrySnapshot& t) {
       static_cast<unsigned>(t.sequence.total_steps),
       t.sequence.completed ? 1 : 0,
       static_cast<unsigned long>(t.wd_cmd_remaining_ms),
-      static_cast<unsigned long>(t.wd_link_remaining_ms));
+      static_cast<unsigned long>(t.wd_link_remaining_ms),
+      static_cast<unsigned>(t.growth.generation),
+      stageToString(t.growth.stage),
+      static_cast<unsigned long>(t.growth.experience_samples),
+      t.growth.intent_accuracy, PLATFORM_NAME);
   if (n <= 0 || static_cast<size_t>(n) >= out_cap) return 0;
   return appendCrcAndNewline(out, static_cast<size_t>(n), out_cap);
 }

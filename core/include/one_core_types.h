@@ -4,15 +4,14 @@
 #include "one_core_config.h"
 
 /* ============================================================================
-   One-Core Shared Types (firmware/lib/one_core/one_core_types.h)
-   Authoritative enums and POD structs shared across sensing, tracking,
-   learning, sequencing, safety, protocol, and HAL layers.
+   One-Core Shared Types (core/include/one_core_types.h)
+   Authoritative enums, sensor/tracker/learner/growth structs, and persistence
+   models shared across ESP32-S3, Linux, Windows, and Android.
    ============================================================================ */
 
 namespace onecore {
 
-/* State Machine — System safety states
-   Transitions are owned exclusively by SafetyController. */
+/* State Machine — System safety states */
 enum class SystemState : uint8_t {
   BOOT = 0,
   IDLE_SAFE = 1,
@@ -23,8 +22,7 @@ enum class SystemState : uint8_t {
   FAILSAFE = 6
 };
 
-/* State Machine — Fault codes
-   Non-zero faults hold the controller in FAILSAFE until cleared. */
+/* State Machine — Fault codes */
 enum class FaultCode : uint8_t {
   NONE = 0,
   ESTOP = 1,
@@ -52,7 +50,7 @@ enum class SequenceOp : uint8_t {
   WAIT_INTENT = 6     // p1 = intent_class_id [0..7], p2 = min_confidence [0..1]
 };
 
-/* Protocol — NACK error codes returned on rejected frames */
+/* Protocol — NACK error codes */
 enum class NackCode : uint8_t {
   OK = 0,
   BAD_CRC = 1,
@@ -66,17 +64,25 @@ enum class NackCode : uint8_t {
   CAPACITY_EXCEEDED = 9
 };
 
-/* Sensing — Raw hardware sensor reading before filtering */
+/* Incubation — Measurable growth maturity stage */
+enum class IncubationStage : uint8_t {
+  SEED = 0,       // Fresh module, no learned intents yet
+  SPROUTING = 1,  // Initial intent prototypes taught
+  ADAPTING = 2,   // Reinforcement + online tracking adaptation active
+  INCUBATED = 3   // Meets accuracy, lock, experience, and safety criteria
+};
+
+/* Sensing — Raw hardware or simulated sensor reading */
 struct SensorRaw {
-  float distance_cm = 200.0f;  // Ultrasonic / ToF range in cm (0..400)
-  float ir_left = 0.0f;        // Normalized [0..1] left IR/proximity
-  float ir_right = 0.0f;       // Normalized [0..1] right IR/proximity
-  float aux = 0.0f;            // Normalized [0..1] auxiliary analog input
+  float distance_cm = 200.0f;
+  float ir_left = 0.0f;
+  float ir_right = 0.0f;
+  float aux = 0.0f;
   float battery_v = BATTERY_NOMINAL_V;
   bool distance_valid = true;
 };
 
-/* Sensing — Filtered sensor state and normalized ML feature vector */
+/* Sensing — Filtered sensor state and normalized 4D ML feature vector */
 struct SensorFiltered {
   float distance_cm = 200.0f;
   float ir_left = 0.0f;
@@ -85,16 +91,16 @@ struct SensorFiltered {
   float battery_v = BATTERY_NOMINAL_V;
   bool battery_warn = false;
   bool battery_critical = false;
-  float battery_comp_scale = 1.0f;  // Motor voltage sag compensation factor
+  float battery_comp_scale = 1.0f;
   float features[LEARN_FEATURE_DIM] = {0.0f, 0.0f, 0.0f, 0.0f};
 };
 
-/* Tracking — External or sensor-derived target observation */
+/* Tracking — Target observation */
 struct TargetObservation {
-  float err_x = 0.0f;          // Normalized horizontal error [-1..1] (+right)
-  float err_y = 0.0f;          // Normalized vertical error [-1..1] (+up)
+  float err_x = 0.0f;
+  float err_y = 0.0f;
   float distance_cm = 100.0f;
-  float confidence = 0.0f;     // [0..1]
+  float confidence = 0.0f;
   uint32_t timestamp_ms = 0;
   bool valid = false;
 };
@@ -111,11 +117,15 @@ struct TrackerState {
   uint32_t lock_duration_ms = 0;
 };
 
-/* Learning — Single learned intent prototype */
+/* Learning — Growing intent prototype with online Welford mean & variance */
 struct IntentPrototype {
   bool active = false;
   uint16_t sample_count = 0;
+  uint16_t reward_count = 0;
+  uint16_t correction_count = 0;
   float centroid[LEARN_FEATURE_DIM] = {0.0f, 0.0f, 0.0f, 0.0f};
+  float variance[LEARN_FEATURE_DIM] = {
+      LEARN_DEFAULT_VAR, LEARN_DEFAULT_VAR, LEARN_DEFAULT_VAR, LEARN_DEFAULT_VAR};
   float action_pan_deg = SERVO_PAN_NEUTRAL_DEG;
   float action_tilt_deg = SERVO_TILT_NEUTRAL_DEG;
   float action_tt_speed = 0.0f;
@@ -123,7 +133,7 @@ struct IntentPrototype {
 
 /* Learning — Classification output */
 struct IntentPrediction {
-  int8_t class_id = -1;        // -1 = unknown / no match
+  int8_t class_id = -1;
   float confidence = 0.0f;
   float distance = 999.0f;
   float suggested_pan_deg = SERVO_PAN_NEUTRAL_DEG;
@@ -137,6 +147,20 @@ struct AdaptiveParams {
   float tilt_trim_deg = 0.0f;
   float gain_scale = 1.0f;
   uint32_t updates = 0;
+};
+
+/* Incubation — Live growth & transfer lineage metrics */
+struct GrowthMetrics {
+  uint16_t generation = 1;
+  char origin_platform[16] = {0};
+  IncubationStage stage = IncubationStage::SEED;
+  uint32_t experience_samples = 0;
+  uint32_t feedback_total = 0;
+  uint32_t feedback_positive = 0;
+  float intent_accuracy = 0.0f;
+  uint32_t tracking_locks = 0;
+  uint8_t active_classes = 0;
+  bool safety_bounds_ok = true;
 };
 
 /* Sequence Engine — Single step definition */
@@ -157,25 +181,24 @@ struct SequenceStatus {
   uint32_t step_elapsed_ms = 0;
 };
 
-/* Actuators — Requested unguarded target command */
+/* Actuators — Requested & safety-enforced outputs */
 struct ActuatorCommand {
   float pan_deg = SERVO_PAN_NEUTRAL_DEG;
   float tilt_deg = SERVO_TILT_NEUTRAL_DEG;
-  float tt_left = 0.0f;        // [-1.0 .. +1.0]
-  float tt_right = 0.0f;       // [-1.0 .. +1.0]
+  float tt_left = 0.0f;
+  float tt_right = 0.0f;
 };
 
-/* Actuators — Final safety-enforced hardware outputs */
 struct ActuatorOutput {
   float pan_deg = SERVO_PAN_NEUTRAL_DEG;
   float tilt_deg = SERVO_TILT_NEUTRAL_DEG;
   bool servos_enabled = false;
-  float tt_left = 0.0f;        // [-TT_MAX_DUTY .. +TT_MAX_DUTY], 0 = COAST
-  float tt_right = 0.0f;       // [-TT_MAX_DUTY .. +TT_MAX_DUTY], 0 = COAST
+  float tt_left = 0.0f;
+  float tt_right = 0.0f;
   bool motors_enabled = false;
 };
 
-/* Telemetry — Complete snapshot emitted at TELEMETRY_PERIOD_MS */
+/* Telemetry — Complete snapshot emitted at 10 Hz or on demand */
 struct TelemetrySnapshot {
   uint32_t uptime_ms = 0;
   SystemState state = SystemState::BOOT;
@@ -187,23 +210,30 @@ struct TelemetrySnapshot {
   IntentPrediction intent;
   AdaptiveParams adaptive;
   uint8_t learned_class_count = 0;
+  GrowthMetrics growth;
   SequenceStatus sequence;
   uint32_t wd_cmd_remaining_ms = 0;
   uint32_t wd_link_remaining_ms = 0;
 };
 
-/* Persistence — Serialized local state saved to NVS / local storage */
+/* Local NVS Persistence — Native binary snapshot (schema v2) */
 struct PersistedBrainState {
   uint32_t magic = 0x4F4E4543;  // "ONEC"
-  uint16_t schema_version = 1;
+  uint16_t schema_version = 2;
   uint16_t crc16 = 0;
+  uint16_t generation = 1;
+  char origin_platform[16] = {0};
+  uint32_t experience_samples = 0;
+  uint32_t feedback_total = 0;
+  uint32_t feedback_positive = 0;
+  uint32_t tracking_locks = 0;
   IntentPrototype classes[LEARN_MAX_CLASSES];
   AdaptiveParams adaptive;
   uint8_t sequence_count = 0;
   SequenceStep sequence_steps[SEQ_MAX_STEPS];
 };
 
-/* Utility — String conversions for protocol & diagnostics */
+/* Utility — String conversions */
 inline const char* stateToString(SystemState s) {
   switch (s) {
     case SystemState::BOOT: return "BOOT";
@@ -243,6 +273,16 @@ inline const char* nackToString(NackCode c) {
     case NackCode::CAPACITY_EXCEEDED: return "CAPACITY_EXCEEDED";
   }
   return "UNKNOWN";
+}
+
+inline const char* stageToString(IncubationStage stg) {
+  switch (stg) {
+    case IncubationStage::SEED: return "SEED";
+    case IncubationStage::SPROUTING: return "SPROUTING";
+    case IncubationStage::ADAPTING: return "ADAPTING";
+    case IncubationStage::INCUBATED: return "INCUBATED";
+  }
+  return "SEED";
 }
 
 }  // namespace onecore

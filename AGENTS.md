@@ -23,19 +23,20 @@ Use **Define -> Baseline -> Design -> Implement -> Review -> Verify -> Package -
 
 - **Code sections and manual edits**: Organize authored source into coherent paragraph-like sections separated by blank lines, with searchable headings (e.g., `Hardware — Pin assignments`, `Control — Safety limits`, `Learning — Adaptation bounds`, `UI — Theme colors`, `UI — Spacing`, `UI — Typography`, `Connection — Retry policy`) and concise comments stating purpose, what to edit, and expected result.
 - **Single authoritative definition**:
-  - Firmware pins, limits, PID/tracker gains, adaptation bounds, battery cutoffs, and watchdog intervals live in `firmware/include/one_core_config.h`.
-  - Protocol framing, CRC-16/CCITT-FALSE, and message schema are defined in `docs/ARCHITECTURE.md` and implemented symmetrically in `firmware/lib/one_core/protocol.*` and `android/app/src/main/java/com/denberg28/onecore/protocol/`.
+  - Core pins, limits, tracker gains, Welford/NLMS adaptation bounds, incubation thresholds, battery cutoffs, and watchdog intervals live in `core/include/one_core_config.h`.
+  - Stable cross-platform C11 ABI lives in `core/include/one_core_c_api.h` (`libone_core.so`, `one_core.dll`, `libone_core.a`).
+  - Protocol v1 framing, Brain Capsule v1 (`.ocbrain.json`), and CRC-16/CCITT-FALSE are defined in `docs/ARCHITECTURE.md` and implemented symmetrically in `core/src/{protocol,capsule}.cpp` and `android/app/src/main/java/com/denberg28/onecore/protocol/`.
   - Android UI theme, spacing, and typography live in `android/app/src/main/java/com/denberg28/onecore/ui/theme/Theme.kt`.
 - **Edit guide**: Keep `docs/CODE_EDIT_GUIDE.md` synchronized with any changed tuning parameters, pins, limits, or UI tokens.
-- **Minimal structure & conflict prevention**: Give each module one coherent responsibility with directional dependencies. Keep pure C++17 brain logic in `firmware/lib/one_core/` decoupled from ESP32-S3 HAL in `firmware/src/` so native host unit/integration tests execute the exact same decision engine.
+- **Minimal structure & conflict prevention**: Give each module one coherent responsibility with directional dependencies. Keep pure C++17 brain logic in `core/` decoupled from ESP32-S3 HAL (`firmware/src/`), Linux/Windows host sockets (`desktop/`), and Android UI (`android/`) so every platform executes the exact same decision engine.
 
 ## 3. Reproducible setup and CI/CD
 
-- Document exact OS, SDK, board (`esp32-s3-devkitc-1`), and Android SDK (`minSdk 26`, `targetSdk 35`) requirements in `README.md` and `docs/TESTING.md`.
-- CI (`.github/workflows/ci.yml`) compiles and tests:
-  1. Firmware native unit/regression suite (`pio test -e native`).
-  2. Firmware ESP32-S3 target build (`pio run -e esp32s3`).
-  3. Native firmware simulator + Python protocol/fault integration suite (`tools/hil/hil_runner.py`).
+- Document exact OS, SDK, board (`esp32-s3-devkitc-1`), desktop CMake (`Linux` + `Windows`), and Android SDK (`minSdk 26`, `targetSdk 35`) requirements in `README.md` and `docs/TESTING.md`.
+- CI (`.github/workflows/ci.yml`) compiles and tests across 4 platforms:
+  1. Linux CMake (`libone_core.so`, `one_core_node`, CTest), `tools/incubate.py`, and Gate D `tools/hil/hil_runner.py`.
+  2. Windows (`windows-latest`) MSVC CMake (`one_core.dll`, `one_core_node.exe`, CTest) and `tools/incubate.py`.
+  3. Firmware native Unity suite (`pio test -e native`) and ESP32-S3 target build (`pio run -e esp32s3`).
   4. Android unit tests, lint, and debug APK build (`./gradlew testDebugUnitTest lintDebug assembleDebug`).
 - Required failures block promotion. Never weaken checks to force green CI.
 

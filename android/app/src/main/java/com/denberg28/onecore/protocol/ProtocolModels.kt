@@ -8,11 +8,11 @@ package com.denberg28.onecore.protocol
 
 object ProtocolConfig {
     const val PROTO_VERSION = 1
-    const val MAX_FRAME_LEN = 512
+    const val MAX_FRAME_LEN = 2048
     const val DEFAULT_HOST = "192.168.4.1"
     const val DEFAULT_PORT = 4210
 
-    // Control — Safety bounds mirrored from firmware/include/one_core_config.h
+    // Control — Safety bounds mirrored from core/include/one_core_config.h
     const val SERVO_PAN_MIN = 15f
     const val SERVO_PAN_MAX = 165f
     const val SERVO_PAN_NEUTRAL = 90f
@@ -98,7 +98,12 @@ data class TelemetryModel(
     val seqTotal: Int = 0,
     val seqDone: Boolean = false,
     val wdCmdRemainingMs: Long = 0,
-    val wdLinkRemainingMs: Long = 0
+    val wdLinkRemainingMs: Long = 0,
+    val generation: Int = 1,
+    val incubationStage: String = "SEED",
+    val experienceSamples: Long = 0,
+    val intentAccuracy: Float = 0f,
+    val hostPlatform: String = "unknown"
 )
 
 sealed class IncomingFrame {
@@ -117,5 +122,12 @@ sealed class IncomingFrame {
     ) : IncomingFrame()
 
     data class Telemetry(val data: TelemetryModel) : IncomingFrame()
+
+    data class Capsule(
+        val rawSignedFrame: String,
+        val generation: Int,
+        val originPlatform: String
+    ) : IncomingFrame()
+
     data class Invalid(val reason: String) : IncomingFrame()
 }

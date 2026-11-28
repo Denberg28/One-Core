@@ -92,6 +92,36 @@ object ProtocolCodec {
         return signFrame(json)
     }
 
+    fun buildLearnFeedbackCommand(seq: Long, src: String, classId: Int, positive: Boolean): String {
+        val cls = classId.coerceIn(0, 7)
+        val ok = if (positive) 1 else 0
+        val json = """{"v":${ProtocolConfig.PROTO_VERSION},"seq":$seq,"src":"$src","type":"learn_feedback","cls":$cls,"ok":$ok}"""
+        return signFrame(json)
+    }
+
+    // Portability — Converts a verified local Brain Capsule (.ocbrain.json) into a wire import_capsule command.
+    fun buildImportCapsuleCommand(seq: Long, src: String, signedCapsuleFrame: String): String? {
+        val trimmed = signedCapsuleFrame.trim()
+        if (trimmed.length < 12 || trimmed.length > ProtocolConfig.MAX_FRAME_LEN) return null
+        val starIdx = trimmed.length - 5
+        if (trimmed[starIdx] != '*') return null
+        val payload = trimmed.substring(0, starIdx)
+        val rxCrc = trimmed.substring(starIdx + 1).uppercase(Locale.US)
+        if (rxCrc != Crc16.computeHex(payload)) return null
+
+        return try {
+            val obj = JSONObject(payload)
+            if (obj.optInt("cv", -1) != 1) return null
+            obj.put("v", ProtocolConfig.PROTO_VERSION)
+            obj.put("seq", seq)
+            obj.put("src", src)
+            obj.put("type", "import_capsule")
+            signFrame(obj.toString())
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun buildSequenceUploadCommand(
         seq: Long,
         src: String,
@@ -143,6 +173,12 @@ object ProtocolCodec {
                     message = obj.optString("msg", "")
                 )
 
+                "capsule" -> IncomingFrame.Capsule(
+                    rawSignedFrame = "$trimmed\n",
+                    generation = obj.optInt("gen", 1),
+                    originPlatform = obj.optString("orig", "unknown")
+                )
+
                 "telem" -> IncomingFrame.Telemetry(
                     TelemetryModel(
                         uptimeMs = obj.optLong("up", 0),
@@ -176,7 +212,12 @@ object ProtocolCodec {
                         seqTotal = obj.optInt("st", 0),
                         seqDone = obj.optInt("sd", 0) != 0,
                         wdCmdRemainingMs = obj.optLong("wc", 0),
-                        wdLinkRemainingMs = obj.optLong("wl", 0)
+                        wdLinkRemainingMs = obj.optLong("wl", 0),
+                        generation = obj.optInt("gen", 1),
+                        incubationStage = obj.optString("stg", "SEED"),
+                        experienceSamples = obj.optLong("exp", 0),
+                        intentAccuracy = obj.optDouble("acc", 0.0).toFloat(),
+                        hostPlatform = obj.optString("plat", "unknown")
                     )
                 )
 

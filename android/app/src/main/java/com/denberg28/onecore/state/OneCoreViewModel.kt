@@ -40,7 +40,8 @@ data class OneCoreUiState(
     val trackApproach: Boolean = false,
     val telemetry: TelemetryModel = TelemetryModel(),
     val intentNames: List<String> = LocalProfile.defaultIntentNames(),
-    val sequence: List<SequenceStepModel> = LocalProfile.defaultSequence()
+    val sequence: List<SequenceStepModel> = LocalProfile.defaultSequence(),
+    val localCapsuleSummary: String = "No local capsule saved"
 )
 
 class OneCoreViewModel(application: Application) : AndroidViewModel(application) {
@@ -58,12 +59,14 @@ class OneCoreViewModel(application: Application) : AndroidViewModel(application)
 
     private fun loadInitialState(): OneCoreUiState {
         val profile = store.load()
+        val cap = store.loadCapsule()
         return OneCoreUiState(
             host = profile.host,
             port = profile.port.toString(),
             clientId = profile.clientId,
             intentNames = profile.intentNames,
-            sequence = profile.sequence
+            sequence = profile.sequence,
+            localCapsuleSummary = if (cap != null) "Local capsule ready (${cap.length} B)" else "No local capsule saved"
         )
     }
 
@@ -216,6 +219,30 @@ class OneCoreViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
+    fun reinforceIntent(classId: Int, positive: Boolean) {
+        if (!client.isConnected() || classId !in 0..7) return
+        client.sendFrame(
+            ProtocolCodec.buildLearnFeedbackCommand(client.nextSeq(), _uiState.value.clientId, classId, positive)
+        )
+    }
+
+    fun pullCapsuleFromBrain() = sendSimple("export_capsule")
+
+    fun pushLocalCapsuleToBrain() {
+        if (!client.isConnected()) return
+        val saved = store.loadCapsule()
+        if (saved == null) {
+            _uiState.update { it.copy(lastBanner = "No local capsule saved on Android yet") }
+            return
+        }
+        val frame = ProtocolCodec.buildImportCapsuleCommand(client.nextSeq(), _uiState.value.clientId, saved)
+        if (frame == null) {
+            _uiState.update { it.copy(lastBanner = "Local capsule failed CRC verification") }
+            return
+        }
+        client.sendFrame(frame)
+    }
+
     fun saveBrainProfile() = sendSimple("save_profile")
 
     // Sequence — Local edit + upload + run/stop
@@ -307,6 +334,24 @@ class OneCoreViewModel(application: Application) : AndroidViewModel(application)
             is IncomingFrame.Nack -> {
                 _uiState.update {
                     it.copy(lastBanner = "REJECTED [${frame.code}]: ${frame.message}")
+                }
+            }
+
+            is IncomingFrame.Capsule -> {
+                val ok = store.saveCapsule(frame.rawSignedFrame)
+                _uiState.update {
+                    it.copy(
+                        localCapsuleSummary = if (ok) {
+                            "Saved Gen #${frame.generation} from ${frame.originPlatform} (${frame.rawSignedFrame.length} B)"
+                        } else {
+                            "Capsule save failed"
+                        },
+                        lastBanner = if (ok) {
+                            "Pulled Brain Capsule Gen #${frame.generation} (${frame.originPlatform})"
+                        } else {
+                            "Failed to write local capsule"
+                        }
+                    )
                 }
             }
 

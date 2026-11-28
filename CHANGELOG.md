@@ -3,6 +3,30 @@
 All notable changes to **One-Core** are documented here.
 Versioning follows Semantic Versioning (`vX.Y.Z` for HIL-validated stable releases; `vX.Y.Z-rc.N` for test candidates).
 
+## [0.2.0-rc.1] — 2026-11-28 (Test Candidate — Portable Core & Initial Incubation)
+
+### Added
+- **Standalone Portable Core Module (`core/`)**:
+  - Extracted pure C++17 brain into `core/` with `core/library.json` (PlatformIO) and `core/CMakeLists.txt` (Linux `.so`/`.a` + Windows `.dll`/`.lib`) — single source of truth shared across ESP32-S3, Android, Windows, and Linux.
+  - Stable C11 ABI (`core/include/one_core_c_api.h`) enabling zero-duplication embedding from C, C++, Python `ctypes`, Rust, C#/.NET, and Android JNI.
+  - **Welford Online Mean + Variance Learning**: `AdaptiveLearner` now learns per-sensor variance and uses dimension-normalized RMS Mahalanobis scoring plus `learn_feedback` (`+1` confirm / `-1` correction) reinforcement.
+  - **Measurable Incubation Stage Engine**: Deterministic growth promotion (`SEED -> SPROUTING -> ADAPTING -> INCUBATED`) tracking generation lineage, experience samples, verified intent accuracy, tracking locks, and safety-bound compliance.
+  - **Portable Brain Capsules (`core/src/capsule.cpp`, `.ocbrain.json`)**: Architecture-independent JSON + `CRC-16/CCITT-FALSE` transfer format (`export_capsule` / `import_capsule`) that transfers intents, variances, NLMS trims, growth metrics, and sequences losslessly across platforms while enforcing `IDLE_SAFE` on import.
+- **Cross-Platform Desktop Host & Python SDK**:
+  - `desktop/one_core_node.cpp`: Portable Linux (POSIX) & Windows (Winsock2) TCP host node with `--capsule-in` / `--capsule-out`.
+  - `sdk/python/one_core_sdk.py`: Zero-dependency Python `ctypes` SDK for Linux `.so` and Windows `.dll`.
+  - `tools/incubate.py`: Automated initial incubation & live cross-system transfer verification harness.
+- **Android Companion Upgrades (`versionCode 2`, `0.2.0-rc.1`)**:
+  - Added live incubation stage/generation/platform telemetry, `Confirm Intent` / `Mark Incorrect` reinforcement controls, and local `.ocbrain.json` `Pull Capsule` / `Transfer to Brain` actions in `LearnTab.kt`.
+- **4-Platform CI Matrix (`.github/workflows/ci.yml`)**:
+  - Added Linux CMake + Incubation job and `windows-latest` MSVC DLL + Incubation job alongside ESP32-S3 firmware and Android CI.
+
+### Changed
+- Removed duplicated `firmware/lib/one_core/`, `firmware/include/one_core_config.h`, and Linux-only `firmware/sim/one_core_sim.cpp` after migrating all callers to `core/` and `desktop/one_core_node.cpp`.
+
+### Rollback
+- Roll back to `v0.1.0-rc.1` (commit `8c88af4` on `feat/one-core-v0.1.0-rc.1`) if needed. Protocol v1 remains wire-compatible; erase ESP32 NVS (`esptool.py erase_flash`) when downgrading persisted NVS schema v2 -> v1.
+
 ## [0.1.0-rc.1] — 2026-11-28 (Test Candidate / Prerelease)
 
 ### Added

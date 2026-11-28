@@ -1,4 +1,4 @@
-name: One-Core CI
+name: One-Core CI (ESP32-S3 + Android + Windows + Linux)
 
 on:
   push:
@@ -7,8 +7,74 @@ on:
     branches: ["main"]
 
 jobs:
-  firmware-and-sim:
-    name: Firmware (Native + ESP32-S3) & Gate D Sim
+  core-linux:
+    name: Linux Core Module, Incubation & Gate D
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build libone_core.so, one_core_node & CTest
+        run: |
+          cmake -S core -B build/core -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/core --parallel
+          ctest --test-dir build/core --output-on-failure
+
+      - name: Initial Incubation & Cross-System Transfer (Linux C ABI -> TCP)
+        run: python3 tools/incubate.py --out dist/incubated --port 4215
+
+      - name: Gate D — Protocol & Fault Integration on one_core_node
+        run: |
+          ./build/core/one_core_node --port 4210 &
+          NODE_PID=$!
+          trap "kill $NODE_PID 2>/dev/null || true" EXIT
+          sleep 0.5
+          python3 tools/hil/hil_runner.py --host 127.0.0.1 --port 4210 --mode sim
+
+      - name: Upload Linux Shared Library & Incubated Capsules
+        uses: actions/upload-artifact@v4
+        with:
+          name: one-core-linux-module
+          path: |
+            build/core/libone_core.so
+            build/core/one_core_node
+            dist/incubated/*
+
+  core-windows:
+    name: Windows Core DLL, one_core_node & Incubation
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build one_core.dll, one_core_node.exe & CTest (MSVC)
+        shell: pwsh
+        run: |
+          cmake -S core -B build/core
+          cmake --build build/core --config Release
+          ctest --test-dir build/core -C Release --output-on-failure
+
+      - name: Initial Incubation & Cross-System Transfer (Windows DLL -> TCP)
+        shell: pwsh
+        run: python tools/incubate.py --out dist/incubated --port 4216
+
+      - name: Upload Windows DLL & Incubated Capsules
+        uses: actions/upload-artifact@v4
+        with:
+          name: one-core-windows-module
+          path: |
+            build/core/Release/one_core.dll
+            build/core/Release/one_core_node.exe
+            dist/incubated/*
+
+  firmware-esp32s3:
+    name: Firmware (Native Unity + ESP32-S3)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,16 +99,6 @@ jobs:
       - name: Gate A — Compile ESP32-S3 Target Firmware
         working-directory: firmware
         run: pio run -e esp32s3
-
-      - name: Gate D — Build Native Simulator & Run Protocol/Fault Suite
-        run: |
-          g++ -std=gnu++17 -O2 -Wall -Wextra -Ifirmware/include -Ifirmware/lib/one_core \
-            firmware/sim/one_core_sim.cpp firmware/lib/one_core/*.cpp -o firmware/sim/one_core_sim
-          ./firmware/sim/one_core_sim --port 4210 --state /tmp/ci_sim_state.bin &
-          SIM_PID=$!
-          trap "kill $SIM_PID 2>/dev/null || true" EXIT
-          sleep 1
-          python3 tools/hil/hil_runner.py --host 127.0.0.1 --port 4210 --mode sim
 
       - name: Upload ESP32-S3 Firmware Artifacts
         uses: actions/upload-artifact@v4

@@ -4,11 +4,14 @@
 #include "one_core_types.h"
 
 /* ============================================================================
-   Learning — Lightweight On-Device Adaptive Learner (adaptive_learner.h)
-   1) Nearest-Centroid Online Intent Classifier (up to LEARN_MAX_CLASSES) with
-      incremental EMA updates and associated user-taught servo/TT action hints.
-   2) Bounded Normalized LMS (NLMS) servo trim & tracking gain adaptation that
-      compensates mechanical bias/sag without violating hard safety clamps.
+   Learning — Growing On-Device Adaptive Learner (core/include/adaptive_learner.h)
+   1) Online Welford Prototype Classifier: learns both per-feature mean
+      (centroid) and diagonal variance per intent class so informative sensors
+      carry higher weight than noisy channels.
+   2) Reinforcement Feedback (`reinforce`): updates per-class maturity and
+      rolling verified accuracy.
+   3) Bounded NLMS servo trim & tracking gain adaptation strictly clamped to
+      hardware safety limits.
    ============================================================================ */
 
 namespace onecore {
@@ -25,7 +28,10 @@ class AdaptiveLearner {
                    float action_pan_deg, float action_tilt_deg,
                    float action_tt_speed);
 
-  // Classify a normalized 4D sensor feature vector into the closest learned intent.
+  // User/host reinforcement feedback (+1 confirm, -1 correction) on a predicted class.
+  bool reinforce(uint8_t class_id, bool positive);
+
+  // Variance-weighted Mahalanobis-like classification in 4D normalized sensor space.
   IntentPrediction classify(const float features[LEARN_FEATURE_DIM]) const;
 
   // Bounded NLMS update called during active tracking to eliminate steady-state bias.
@@ -37,8 +43,8 @@ class AdaptiveLearner {
     return classes_[class_id < LEARN_MAX_CLASSES ? class_id : 0];
   }
   const AdaptiveParams& params() const { return params_; }
+  bool safetyBoundsOk() const;
 
-  // Export/import for local NVS/flash persistence with validation.
   void exportTo(PersistedBrainState& out) const;
   bool importFrom(const PersistedBrainState& in);
 

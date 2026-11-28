@@ -40,6 +40,11 @@ class LocalStoreTest {
             val recovered = store.load()
             assertEquals("192.168.4.1", recovered.host)
             assertEquals(4, recovered.sequence.size)
+
+            // Portable Brain Capsule local storage round-trip
+            val sampleCap = """{"v":1,"type":"capsule","cv":1,"gen":2,"orig":"windows"}*1234"""
+            assertTrue(store.saveCapsule(sampleCap))
+            assertEquals(sampleCap, store.loadCapsule())
         } finally {
             dir.deleteRecursively()
         }

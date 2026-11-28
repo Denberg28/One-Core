@@ -201,7 +201,10 @@ void SequenceEngine::exportTo(PersistedBrainState& out) const {
 }
 
 bool SequenceEngine::importFrom(const PersistedBrainState& in) {
-  if (in.magic != 0x4F4E4543 || in.schema_version != 1) return false;
+  if (in.magic != 0x4F4E4543 ||
+      (in.schema_version != 1 && in.schema_version != 2)) {
+    return false;
+  }
   if (in.sequence_count == 0) {
     clear();
     return true;

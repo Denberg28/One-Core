@@ -63,4 +63,23 @@ class ProtocolCodecTest {
         )
         assertTrue(seqFrame.contains("\"steps\":\"1,120.00,80.00,3000;4,500.00,0.00,1000\""))
     }
+
+    @Test
+    fun parsesBrainCapsuleAndConvertsToSignedImportCommand() {
+        val capsuleJson = """{"v":1,"type":"capsule","cv":1,"gen":2,"orig":"linux","exp":65,"fbt":24,"fbp":24,"lk":1,"pt":1.520,"tt":-0.770,"gs":0.820,"au":120,"cls":"0,10,6,0,0.1400,0.8800,0.1200,0.5000,0.0050,0.0050,0.0050,0.0650,125.0,85.0,0.25","steps":"1,125.00,85.00,2500"}"""
+        val signedCapsule = ProtocolCodec.signFrame(capsuleJson)
+
+        val parsed = ProtocolCodec.parseIncoming(signedCapsule)
+        assertTrue(parsed is IncomingFrame.Capsule)
+        val cap = parsed as IncomingFrame.Capsule
+        assertEquals(2, cap.generation)
+        assertEquals("linux", cap.originPlatform)
+
+        val importCmd = ProtocolCodec.buildImportCapsuleCommand(12, "android-1", cap.rawSignedFrame)
+        assertTrue(importCmd != null && importCmd.contains("\"type\":\"import_capsule\"") && importCmd.contains("\"seq\":12"))
+
+        // Corrupt capsule must be rejected before transmission
+        val bad = ProtocolCodec.buildImportCapsuleCommand(13, "android-1", capsuleJson + "*0000\n")
+        assertEquals(null, bad)
+    }
 }

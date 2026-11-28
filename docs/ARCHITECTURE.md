@@ -61,9 +61,9 @@ All values are defined authoritatively in [`firmware/include/one_core_config.h`]
 - **TT Motor Reversal Dead-Time Interlock**: Polarity reversals enforce `120 ms` at `0%` PWM (`COAST`) before energizing the opposite H-bridge direction.
 - **Obstacle Clearance**: Forward TT drive in `ACTIVE_TRACK` and `DRIVE_TT` sequence steps halts when filtered distance `<= 15.0 cm`.
 
-## 4. Protocol v1 Specification
+## 4. Protocol v1 & Brain Capsule v1 Specification
 
-- **Framing**: Single-line JSON UTF-8 payload followed by `*<4-HEX-CRC16>\n` (`MAX_FRAME_LEN = 512`).
+- **Framing**: Single-line JSON UTF-8 payload followed by `*<4-HEX-CRC16>\n` (`MAX_FRAME_LEN = 2048`).
 - **CRC-16**: `CRC-16/CCITT-FALSE` (polynomial `0x1021`, init `0xFFFF`, check vector `"123456789" -> 0x29B1`).
 - **Client Commands**:
   - `hello`, `takeover`, `ping`, `arm`, `disarm`, `estop`, `clear_fault`, `status`, `save_profile`
@@ -71,21 +71,28 @@ All values are defined authoritatively in [`firmware/include/one_core_config.h`]
   - `cmd`: `{"v":1,"seq":N,"src":"id","type":"cmd","pan":90.0,"tilt":90.0,"left":0.0,"right":0.0}`
   - `target`: `{"v":1,"seq":N,"src":"id","type":"target","x":0.0,"y":0.0,"dist":45.0,"conf":0.9,"approach":0}`
   - `learn_sample`: `{"v":1,"seq":N,"src":"id","type":"learn_sample","cls":0,"use_live":1,"pan":90.0,"tilt":90.0,"tt":0.0}`
+  - `learn_feedback`: `{"v":1,"seq":N,"src":"id","type":"learn_feedback","cls":0,"ok":1}`
   - `learn_reset`: `{"v":1,"seq":N,"src":"id","type":"learn_reset","all":1}`
   - `seq_upload`: `{"v":1,"seq":N,"src":"id","type":"seq_upload","steps":"op,p1,p2,timeout_ms;..."}`
   - `seq_start`, `seq_stop`
-- **Brain Responses**: `ack`, `nack` (`BAD_CRC`, `BAD_FORMAT`, `UNSUPPORTED_VERSION`, `STALE_SEQ`, `AUTHORITY_CONFLICT`, `INVALID_STATE`, `OUT_OF_RANGE`, `FAULT_ACTIVE`, `CAPACITY_EXCEEDED`), and `telem` (10 Hz).
+  - `export_capsule`: returns atomic Brain Capsule frame (`"type":"capsule","cv":1,...*XXXX\n`)
+  - `import_capsule`: transfers verified Brain Capsule onto target host, increments `gen`, and forces `IDLE_SAFE` (never auto-arms)
+- **Brain Responses**: `ack`, `nack`, `capsule`, and `telem` (10 Hz, including additive growth fields `gen`, `stg`, `exp`, `acc`, `plat`).
 
-## 5. On-Device Learning & Local Persistence
+## 5. On-Device Learning, Incubation & Cross-System Portability
 
-- **Intent Classifier**: 8-class nearest-centroid classifier in 4D normalized sensor space `[dist/200cm, ir_l, ir_r, aux]`. Incremental `1/N` mean floored at `LEARN_EMA_ALPHA = 0.25` enables online adaptation; confidence = `exp(-2.2 * euclidean_dist)`.
-- **Bounded NLMS Adaptation**: Updates `pan_trim_deg`, `tilt_trim_deg` (clamped `±10.0°`) only during small quasi-static tracking errors (`|err| < 0.15`, `|vel| < 0.25`), and adapts `gain_scale` (clamped `0.65x–1.35x`) when overshoot or sluggish error persists.
-- **Local Storage**: ESP32-S3 stores `PersistedBrainState` (`magic 0x4F4E4543`, `schema_version 1`, CRC-16) in local NVS (`Preferences` namespace `"onecore"`). Android stores profiles and sequences atomically in app-private JSON (`one_core_profile_v1.json`). Zero cloud services.
+- **Welford Prototype Classifier**: 8-class online classifier in 4D normalized sensor space `[dist/200cm, ir_l, ir_r, aux]` tracking running mean (`centroid`) and diagonal variance (`variance`) per sensor channel, scored by dimension-normalized RMS Mahalanobis distance. Supports `learn_feedback` reinforcement.
+- **Bounded NLMS Adaptation**: Updates `pan_trim_deg`, `tilt_trim_deg` (clamped `±10.0°`) only during quasi-static near-target errors (`|err| < 0.15`, `|vel| < 0.25`), and adapts `gain_scale` (clamped `0.65x–1.35x`).
+- **Incubation Promotion**: `SEED -> SPROUTING -> ADAPTING -> INCUBATED` based on active classes (`>= 2`), experience samples (`>= 40`), verified intent accuracy (`>= 80%`), tracking locks (`>= 1`), and intact safety bounds.
+- **Stable C11 ABI & Brain Capsules**: `core/include/one_core_c_api.h` exposes `libone_core.so` (Linux) and `one_core.dll` (Windows) for Python `ctypes`, Rust, C#, and Android JNI. `.ocbrain.json` capsules transfer learned state losslessly across all 4 platforms regardless of endianness or CPU architecture.
 
 ## 6. Version Compatibility Matrix
 
-| Component | Version | Protocol | Notes |
+| Component | Version | Protocol / Capsule | Platform |
 | --- | --- | --- | --- |
-| ESP32-S3 Firmware (`esp32-s3-devkitc-1`) | `0.1.0-rc.1` | `v1` | Baseline test candidate |
-| Android Companion (`com.denberg28.onecore`) | `0.1.0-rc.1` | `v1` | minSdk 26, targetSdk 35 |
-| Python HIL / Sim Runner (`tools/hil/hil_runner.py`) | `0.1.0-rc.1` | `v1` | Python 3.10+ stdlib only |
+| Portable Core (`core/`) | `0.2.0-rc.1` | `v1` / `cv1` | ESP32-S3, Linux, Windows, Android |
+| ESP32-S3 Firmware (`firmware/`) | `0.2.0-rc.1` | `v1` / `cv1` | `esp32-s3-devkitc-1` |
+| Desktop Host Node (`desktop/one_core_node.cpp`) | `0.2.0-rc.1` | `v1` / `cv1` | Linux (POSIX) & Windows (Winsock2) |
+| Python SDK (`sdk/python/one_core_sdk.py`) | `0.2.0-rc.1` | `v1` / `cv1` | Linux & Windows (Python 3.10+ stdlib) |
+| Android Companion (`com.denberg28.onecore`) | `0.2.0-rc.1` | `v1` / `cv1` | Android (`minSdk 26`, `targetSdk 35`) |
+| HIL & Incubation Runners (`tools/`) | `0.2.0-rc.1` | `v1` / `cv1` | Linux & Windows |

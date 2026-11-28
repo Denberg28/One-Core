@@ -118,4 +118,27 @@ class LocalStore(private val storageDir: File) {
             false
         }
     }
+
+    private val capsuleFile: File
+        get() = File(storageDir, "one_core_capsule_v1.ocbrain.json")
+
+    fun saveCapsule(rawSignedCapsule: String): Boolean {
+        return try {
+            if (!storageDir.exists()) storageDir.mkdirs()
+            val tmp = File(storageDir, "one_core_capsule_v1.tmp")
+            tmp.writeText(rawSignedCapsule, Charsets.UTF_8)
+            tmp.renameTo(capsuleFile)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun loadCapsule(): String? {
+        return try {
+            if (!capsuleFile.exists()) return null
+            capsuleFile.readText(Charsets.UTF_8).trim().ifBlank { null }
+        } catch (_: Exception) {
+            null
+        }
+    }
 }
