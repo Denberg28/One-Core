@@ -23,12 +23,27 @@ for f in firmware.bin bootloader.bin partitions.bin; do
   cp "${FW_BUILD}/${f}" "${OUT_DIR}/firmware/${f}"
 done
 
+ESPTOOL="${HOME}/.platformio/packages/tool-esptoolpy/esptool.py"
+if [[ -f "${ESPTOOL}" ]]; then
+  python3 "${ESPTOOL}" --chip esp32s3 merge_bin \
+    -o "${OUT_DIR}/firmware/one-core-esp32s3-v${VERSION}-merged.bin" \
+    --flash_mode dio --flash_freq 80m --flash_size 8MB \
+    0x0000 "${FW_BUILD}/bootloader.bin" \
+    0x8000 "${FW_BUILD}/partitions.bin" \
+    0x10000 "${FW_BUILD}/firmware.bin" >/dev/null
+fi
+
 APK_PATH="${ROOT_DIR}/android/app/build/outputs/apk/debug/app-debug.apk"
 if [[ ! -f "${APK_PATH}" ]]; then
   echo "ERROR: Missing Android APK ${APK_PATH}." >&2
   exit 1
 fi
 cp "${APK_PATH}" "${OUT_DIR}/android/one-core-v${VERSION}-debug.apk"
+
+REL_APK_PATH="${ROOT_DIR}/android/app/build/outputs/apk/release/app-release-unsigned.apk"
+if [[ -f "${REL_APK_PATH}" ]]; then
+  cp "${REL_APK_PATH}" "${OUT_DIR}/android/one-core-v${VERSION}-release-unsigned.apk"
+fi
 
 for f in libone_core.so libone_core_static.a one_core_node; do
   if [[ ! -f "${ROOT_DIR}/build/core/${f}" ]]; then
